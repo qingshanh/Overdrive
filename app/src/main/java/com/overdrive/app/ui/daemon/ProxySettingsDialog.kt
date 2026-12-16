@@ -499,7 +499,7 @@ class ProxySettingsDialog private constructor(
 
     private fun actionLink(labelRes: Int, onClick: () -> Unit): TextView = TextView(context).apply {
         text = context.getString(labelRes)
-        setTextColor(themeColor(com.google.android.material.R.attr.colorPrimary))
+        setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
         textSize = 12f
         setPadding(dp(8), dp(4), dp(8), dp(4))
         isClickable = true
