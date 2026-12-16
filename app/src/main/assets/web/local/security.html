@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title data-i18n="app.security_title">安全与代理 - OverDrive</title>
+    <link rel="icon" type="image/webp" href="../shared/app-icon-dark.webp">
+    <script src="../shared/theme.js?v=9"></script>
+    <script src="../shared/app-shell.js?v=14"></script>
+    <link rel="stylesheet" href="../shared/styles.css?v=36">
+    <style>
+        /* Chrome 58 WebView: no flex gap — spacing uses margins. */
+        .sec-intro { font-size: 12px; color: var(--text-muted); line-height: 1.55; margin-bottom: 10px; }
+        .sec-group-title { font-size: 12px; font-weight: 700; letter-spacing: .03em; color: var(--text-secondary); margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--border-subtle); line-height: 1.5; }
+        .sec-group-title.sec-group-first { border-top: none; margin-top: 4px; padding-top: 0; }
+        .sec-lock { font-size: 12px; color: var(--warning); margin-top: 6px; line-height: 1.5; }
+        .sec-proxy-status { display: flex; flex-wrap: wrap; margin: -5px; }
+        .sec-kv { flex: 1 1 140px; margin: 5px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 10px); padding: 8px 10px; min-width: 0; }
+        .sec-k { display: block; font-size: 11px; color: var(--text-muted); }
+        .sec-v { display: block; font-size: 14px; font-weight: 600; color: var(--text-primary); margin-top: 2px; word-break: break-all; }
+        .sec-actions { display: flex; flex-wrap: wrap; margin: 10px -4px 0; }
+        .sec-actions > * { margin: 4px; }
+        .sec-mode-row { display: flex; flex-wrap: wrap; margin: 6px -4px 0; }
+        .sec-mode-row > * { margin: 4px; }
+        .sec-mode-btn.active { border-color: var(--brand-primary); color: var(--brand-primary); }
+        .sec-field { margin-top: 8px; }
+        .sec-textarea { width: 100%; box-sizing: border-box; min-height: 120px; padding: 10px 12px; background: var(--bg-elevated); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); font-size: 13px; font-family: var(--family-mono); resize: vertical; }
+        .sec-textarea:focus { outline: 2px solid var(--primary); outline-offset: 2px; border-color: var(--brand-primary); }
+        .sec-textarea::placeholder { color: var(--text-muted); }
+        .sec-sub-form { display: flex; flex-wrap: wrap; align-items: center; margin: 6px -4px 0; }
+        .sec-sub-form > * { margin: 4px; }
+        .sec-sub-form .text-input { flex: 1 1 180px; min-width: 0; }
+        .sec-list { margin-top: 8px; }
+        .sec-row { display: flex; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--border-subtle); }
+        .sec-row:first-child { border-top: none; }
+        .sec-row-main { flex: 1 1 200px; min-width: 0; }
+        .sec-row-name { font-size: 13px; font-weight: 600; color: var(--text-primary); word-break: break-word; }
+        .sec-row-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; word-break: break-all; }
+        .sec-row-err { font-size: 12px; color: var(--danger); margin-top: 2px; word-break: break-word; }
+        .sec-row-actions { display: flex; flex-wrap: wrap; margin: 0 -3px; flex: 0 0 auto; }
+        .sec-row-actions > * { margin: 3px; }
+        .sec-row-actions .btn { padding: 6px 10px; font-size: 12px; min-height: 0; }
+        .sec-empty { font-size: 13px; color: var(--text-muted); padding: 12px 0; text-align: center; }
+        .sec-hidden { display: none !important; }
+        .sec-tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--bg-hover); color: var(--text-secondary); margin-left: 6px; }
+        @media (max-width: 540px) {
+            .sec-row { align-items: flex-start; }
+            .sec-row-actions { width: 100%; margin-top: 6px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- App shell sidebar (rendered by ../shared/app-shell.js) -->
+        <div id="app-shell-mount"></div>
+        <main class="main-content">
+            <div class="mobile-header">
+                <button class="menu-toggle" onclick="toggleSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+                </button>
+                <span style="font-weight:600;" data-i18n="nav.security_proxy">安全与代理</span>
+                <div style="width:40px;"></div>
+            </div>
+
+            <header class="page-header">
+                <h1 class="page-title" data-i18n="security_page.page_title">安全与代理控制台</h1>
+                <div class="header-actions">
+                    <span class="status-badge inactive" id="secOriginBadge" data-i18n="security_page.origin_loading">正在确认访问来源...</span>
+                    <button class="btn btn-secondary" type="button" onclick="SEC.refreshAll()" data-i18n="security_page.refresh">刷新</button>
+                </div>
+            </header>
+
+            <div class="page-body">
+                <!-- ===== Three-tier remote control & security policy ===== -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                            <span data-i18n="security_page.sec_card_title">三级远程控制与安全策略</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="sec-intro" data-i18n="security_page.sec_card_intro">远程（隧道 / VPS）请求受三级策略保护：L1 只允许关闭或收紧，L2 只允许撤权，L3 关闭始终允许。所有开关均由车机本地持久化，并立即对守护进程生效。</div>
+
+                        <!-- L1 -->
+                        <div class="sec-group-title sec-group-first" data-i18n="security_page.group_l1">L1 关键安全（远程单向止血：仅允许关闭 / 收紧，开启按钮远程禁用）</div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.remote_master">远程控制总开关</div>
+                                <div class="setting-desc" data-i18n="security_page.remote_master_desc">关闭后，所有远程写操作都会被拒绝；远程仍可随时关闭本开关。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="remoteControlMasterEnabled" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.wg_expose_adb">WireGuard 远程 ADB 5555</div>
+                                <div class="setting-desc" data-i18n="security_page.wg_expose_adb_desc">通过 WireGuard 隧道暴露 5555 端口；开启后隧道内任何设备都能取得车机 shell，仅限车机本地开启。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="wireguardExposeAdb" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.ts_adb">Tailscale 远程 ADB 5555</div>
+                                <div class="setting-desc" data-i18n="security_page.ts_adb_desc">通过 Tailscale serve 暴露 5555 端口；开启仅限车机本地，远程只能关闭。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="tailscaleAdbEnabled" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.adb_recovery">DiLink 5 ADB 自动恢复</div>
+                                <div class="setting-desc" data-i18n="security_page.adb_recovery_desc">守护进程在 ADB 掉线后自动尝试恢复，便于远程维护；远程仅可关闭。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="adbRecoveryEnabled" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.http_bind_local">HTTP 8080 仅监听 127.0.0.1</div>
+                                <div class="setting-desc" data-i18n="security_page.http_bind_local_desc">开启后 Web 服务只接受本机回环请求，必须经隧道转发访问；远程仅允许设为开启。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="httpBindLocalOnly" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+
+                        <!-- L2 authorization -->
+                        <div class="sec-group-title" data-i18n="security_page.group_l2">L2 分功能远程授权（远程仅允许撤权关闭，授权开启仅限车机）</div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.allow_vehicle">允许远程车控</div>
+                                <div class="setting-desc" data-i18n="security_page.allow_vehicle_desc">远程请求可执行落锁、解锁、空调等车控写操作。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="remoteAllowVehicleControl" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.allow_cabin_audio">允许远程对讲与车内监听</div>
+                                <div class="setting-desc" data-i18n="security_page.allow_cabin_audio_desc">远程请求可使用车内对讲与座舱音频监听。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="remoteAllowCabinAudio" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.allow_dev_view">允许远程开发者视图</div>
+                                <div class="setting-desc" data-i18n="security_page.allow_dev_view_desc">远程请求可打开远程调试与开发者视图页面。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="remoteAllowRemoteDevView" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.allow_parked_kill">允许远程配置驻车强杀</div>
+                                <div class="setting-desc" data-i18n="security_page.allow_parked_kill_desc">远程请求可修改下方驻车强杀开关（仍需远程控制总开关处于开启状态）。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="remoteAllowParkedKillConfig" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.allow_proxy_control">允许远程管理代理节点与启停</div>
+                                <div class="setting-desc" data-i18n="security_page.allow_proxy_control_desc">远程请求可导入节点、切换路由模式、启动或重载 sing-box；停止代理始终允许。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="remoteAllowProxyControl" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+
+                        <!-- L2 parked force-kill -->
+                        <div class="sec-group-title" data-i18n="security_page.group_parked">L2 驻车强杀独立开关（默认全关；远程开启需总开关 + 驻车强杀授权，远程关闭始终允许）</div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.parked_autovoice">驻车强杀：Autovoice</div>
+                                <div class="setting-desc" data-i18n="security_page.parked_autovoice_desc">驻车后强制停止 Autovoice 语音助手进程，唤醒词与语音指令在下次点火前不可用。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="parkedKillAutovoice" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.parked_minikaraoke">驻车强杀：迷你 K 歌</div>
+                                <div class="setting-desc" data-i18n="security_page.parked_minikaraoke_desc">驻车后强制停止车载 K 歌应用，减少后台耗电。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="parkedKillMinikaraoke" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.parked_statusbar">驻车精简状态栏</div>
+                                <div class="setting-desc" data-i18n="security_page.parked_statusbar_desc">驻车后精简状态栏显示，减少常驻界面刷新带来的耗电。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="parkedStatusbarSlim" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.parked_amap_auto">驻车强杀：高德地图自动版</div>
+                                <div class="setting-desc" data-i18n="security_page.parked_amap_auto_desc">驻车后强制停止高德地图自动版，下次导航需重新启动。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="parkedKillAmapAuto" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.parked_kuwo_car">驻车强杀：酷我音乐车机版</div>
+                                <div class="setting-desc" data-i18n="security_page.parked_kuwo_car_desc">驻车后强制停止酷我音乐车机版，正在播放的音乐会被中断。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="parkedKillKuwoCar" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.parked_telenav">驻车强杀：Telenav 导航</div>
+                                <div class="setting-desc" data-i18n="security_page.parked_telenav_desc">驻车后强制停止 Telenav 导航，下次导航需重新启动。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="parkedKillTelenav" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+
+                        <!-- L3 -->
+                        <div class="sec-group-title" data-i18n="security_page.group_l3">L3 隐私与遥测</div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="security_page.analytics">匿名使用统计</div>
+                                <div class="setting-desc" data-i18n="security_page.analytics_desc">默认关闭。开启后仅发送匿名功能使用计数，不包含账号、位置与录像内容。</div>
+                            </div>
+                            <div class="setting-control"><label class="toggle-switch"><input type="checkbox" data-sec-key="analyticsEnabled" onchange="SEC.onToggle(this)"><span class="toggle-slider"></span></label></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== Custom proxy nodes & subscriptions ===== -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+                            <span data-i18n="security_page.proxy_card_title">自定义代理节点与订阅（sing-box）</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="sec-intro" data-i18n="security_page.proxy_card_intro">sing-box 监听 127.0.0.1:8119，供车机应用按需走代理。节点凭据与订阅令牌只保存在车机本地，接口仅返回脱敏信息。</div>
+
+                        <!-- Proxy status -->
+                        <div class="sec-proxy-status">
+                            <div class="sec-kv"><span class="sec-k" data-i18n="security_page.proxy_label_state">运行状态</span><span class="sec-v" id="pxRunning">--</span></div>
+                            <div class="sec-kv"><span class="sec-k" data-i18n="security_page.proxy_label_binary">sing-box 二进制</span><span class="sec-v" id="pxBinary">--</span></div>
+                            <div class="sec-kv"><span class="sec-k" data-i18n="security_page.proxy_label_mode">路由模式</span><span class="sec-v" id="pxMode">--</span></div>
+                            <div class="sec-kv"><span class="sec-k" data-i18n="security_page.proxy_label_nodes">节点总数</span><span class="sec-v" id="pxNodeCount">--</span></div>
+                            <div class="sec-kv"><span class="sec-k" data-i18n="security_page.proxy_label_listen">监听地址</span><span class="sec-v" id="pxListen">--</span></div>
+                        </div>
+                        <div class="sec-actions">
+                            <button class="btn btn-primary" type="button" id="pxStartBtn" onclick="SEC.startProxy()" data-i18n="security_page.proxy_btn_start">启动 / 重载</button>
+                            <button class="btn btn-danger" type="button" onclick="SEC.stopProxy()" data-i18n="security_page.proxy_btn_stop">停止代理</button>
+                        </div>
+                        <div class="sec-lock" id="pxRemoteHint" style="display:none;" data-i18n="security_page.proxy_remote_denied">L2 策略：远程管理代理需先开启远程控制总开关与代理控制授权；停止代理始终可用。</div>
+
+                        <!-- Route mode -->
+                        <div class="sec-group-title" data-i18n="security_page.proxy_mode_title">路由模式</div>
+                        <div class="sec-mode-row">
+                            <button class="btn btn-secondary sec-mode-btn" type="button" id="pxModeAuto" data-mode="auto" onclick="SEC.setMode('auto')" data-i18n="security_page.proxy_mode_auto">自动测速故障转移</button>
+                            <button class="btn btn-secondary sec-mode-btn" type="button" id="pxModeManual" data-mode="manual" onclick="SEC.setMode('manual')" data-i18n="security_page.proxy_mode_manual">手动指定节点</button>
+                            <button class="btn btn-secondary sec-mode-btn" type="button" id="pxModeRaw" data-mode="raw" onclick="SEC.setMode('raw')" data-i18n="security_page.proxy_mode_raw">自定义 JSON</button>
+                        </div>
+                        <div class="sec-intro" style="margin-top:8px;" data-i18n="security_page.proxy_mode_hint">自动：按测速结果故障转移；手动：使用节点列表中指定的节点；自定义 JSON：直接提交 sing-box 配置（仅允许回环监听）。</div>
+
+                        <!-- Manual node import -->
+                        <div class="sec-group-title" data-i18n="security_page.proxy_import_title">手动导入节点</div>
+                        <div class="sec-field">
+                            <textarea id="pxImportText" class="sec-textarea" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
+                                      placeholder="每行一个节点链接：VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / SOCKS5 / HTTP；也支持批量 URI、Base64、Clash YAML 或 sing-box JSON"
+                                      data-i18n-attr="placeholder:security_page.proxy_import_placeholder"></textarea>
+                        </div>
+                        <div class="sec-actions">
+                            <button class="btn btn-primary" type="button" onclick="SEC.importNodes()" data-i18n="security_page.proxy_btn_import">导入</button>
+                            <button class="btn btn-secondary" type="button" onclick="SEC.clearManualNodes()" data-i18n="security_page.proxy_btn_clear_manual">清空手动节点</button>
+                        </div>
+
+                        <!-- Subscriptions -->
+                        <div class="sec-group-title" data-i18n="security_page.proxy_sub_title">订阅链接</div>
+                        <div class="sec-sub-form">
+                            <input type="text" id="pxSubName" class="text-input" autocomplete="off"
+                                   placeholder="订阅名称（可选）" data-i18n-attr="placeholder:security_page.proxy_sub_name_placeholder">
+                            <input type="url" id="pxSubUrl" class="text-input" autocomplete="off"
+                                   placeholder="订阅链接 https://…" data-i18n-attr="placeholder:security_page.proxy_sub_url_placeholder">
+                            <button class="btn btn-primary" type="button" onclick="SEC.addSubscription()" data-i18n="security_page.proxy_btn_add_sub">添加并拉取</button>
+                            <button class="btn btn-secondary" type="button" onclick="SEC.refreshSubscriptions()" data-i18n="security_page.proxy_btn_refresh_all">全部刷新</button>
+                        </div>
+                        <div id="pxSubList" class="sec-list"></div>
+
+                        <!-- Nodes -->
+                        <div class="sec-group-title" data-i18n="security_page.proxy_nodes_title">节点列表</div>
+                        <div class="sec-actions">
+                            <button class="btn btn-secondary" type="button" onclick="SEC.testNodes()" data-i18n="security_page.proxy_btn_test">一键 TCP 测速</button>
+                        </div>
+                        <div id="pxNodeList" class="sec-list"></div>
+
+                        <!-- Raw JSON -->
+                        <div id="pxRawWrap" class="sec-hidden">
+                            <div class="sec-group-title" data-i18n="security_page.proxy_raw_title">自定义 sing-box JSON</div>
+                            <div class="sec-intro" data-i18n="security_page.proxy_raw_hint">仅在「自定义 JSON」模式下生效。入站监听只允许 127.0.0.1 或 ::1；保存后由车机校验配置结构。</div>
+                            <div class="sec-field">
+                                <textarea id="pxRawConfig" class="sec-textarea" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
+                                          placeholder="粘贴完整的 sing-box 配置 JSON" data-i18n-attr="placeholder:security_page.proxy_raw_placeholder"></textarea>
+                            </div>
+                            <div class="sec-actions">
+                                <button class="btn btn-primary" type="button" onclick="SEC.saveRaw()" data-i18n="security_page.proxy_btn_save_raw">校验并保存</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script src="../shared/auth.js"></script>
+    <script src="../shared/core.js?v=20"></script>
+    <script src="../shared/security.js?v=1"></script>
+    <script>
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebarOverlay').classList.toggle('show');
+        }
+        BYD.i18n.init().then(function () {
+            BYD.core.init();
+            SEC.init();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title data-i18n="remote_access.page_title">靠近感知 (感应解闭锁)</title>
+    <link rel="icon" type="image/webp" href="../shared/app-icon-dark.webp">
+    <script src="../shared/theme.js?v=9"></script>
+    <script src="../shared/app-shell.js?v=14"></script>
+    <link rel="stylesheet" href="../shared/styles.css?v=36">
+    <link rel="stylesheet" href="../shared/remote-access.css?v=10">
+</head>
+<body>
+    <div class="app-layout">
+        <div id="app-shell-mount"></div>
+        <main class="main-content ra-page" id="remoteAccessPage">
+            <div class="mobile-header">
+                <button class="menu-toggle" type="button" onclick="toggleSidebar()" aria-label="打开菜单">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                </button>
+                <span style="font-weight:600;" data-i18n="remote_access.page_title">靠近感知 (感应解闭锁)</span>
+                <div style="width:40px;"></div>
+            </div>
+            <header class="page-header">
+                <h1 class="page-title" data-i18n="remote_access.page_title">靠近感知 (感应解闭锁)</h1>
+                <div class="header-actions">
+                    <div id="raBluetoothStatus" class="header-badge ra-bluetooth-status" data-state="unknown" role="status" aria-live="polite" aria-label="车载蓝牙状态：未知">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+                        <span>蓝牙</span><strong id="raBluetoothState" data-i18n="common.unknown">未知</strong>
+                    </div>
+                    <div class="header-badge">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        <span id="currentTime">--:--</span>
+                    </div>
+                </div>
+            </header>
+            <div class="page-body ra-body">
+                <div id="raError" class="ra-error" role="alert" hidden></div>
+                <section class="ra-master card" aria-labelledby="raMasterTitle">
+                    <div class="ra-master-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v9"/><path d="M7.1 5.5a8 8 0 1 0 9.8 0"/></svg>
+                    </div>
+                    <div class="ra-master-copy">
+                        <div class="ra-master-title"><h2 id="raMasterTitle" data-i18n="remote_access.master_title">靠近感知</h2><span id="raMasterBadge" class="ra-badge" data-i18n="remote_access.status_disabled">已关闭</span></div>
+                        <p id="raMasterDetail" data-i18n="remote_access.master_desc">开启后将监听已授权手机及实体钥匙信号。关闭后停止所有靠近监测与联动控制。</p>
+                    </div>
+                    <label class="ra-switch ra-switch-master">
+                        <input type="checkbox" id="raMasterToggle" aria-label="开启靠近感知" disabled>
+                        <span class="ra-switch-track"><span class="ra-switch-thumb"></span></span>
+                    </label>
+                </section>
+                <div class="ra-view-controls">
+                    <div><strong data-i18n="remote_access.advanced_mode">高级模式</strong><span data-i18n="remote_access.advanced_desc">自定义信号参数、信号标定采集与实时诊断。</span></div>
+                    <label class="ra-switch"><input type="checkbox" id="raAdvancedMode" aria-label="开启高级设置" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></label>
+                </div>
+
+                <div class="ra-dashboard">
+                    <section class="ra-hero card" aria-labelledby="raSignalTitle">
+                        <div class="ra-panel-heading">
+                            <div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_live">实时感知</div><h2 id="raSignalTitle" data-i18n="remote_access.waiting_phone">等待手机连接</h2></div>
+                            <span class="ra-stream-state" id="raStreamState"><span></span><span id="raStreamLabel" data-i18n="remote_access.monitoring_off">监听已关闭</span></span>
+                        </div>
+                        <div class="ra-radar" id="raRadar" data-state="disabled" data-nearby-phones="0" data-keyfob-near="false">
+                            <svg viewBox="0 0 420 260" class="ra-radar-art" role="img" aria-label="手机与钥匙靠近感应图示">
+                                <defs><linearGradient id="raSignalLink" x1="0" x2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".12"/><stop offset="1" stop-color="currentColor" stop-opacity=".8"/></linearGradient></defs>
+                                <g class="ra-orbit-grid" fill="none">
+                                    <ellipse cx="208" cy="142" rx="176" ry="104"/>
+                                    <ellipse cx="208" cy="142" rx="132" ry="78"/>
+                                    <ellipse cx="208" cy="142" rx="88" ry="52"/>
+                                    <path d="M32 142h352M208 38v208"/>
+                                </g>
+                                <ellipse class="ra-orbit-glow" cx="208" cy="142" rx="88" ry="52" fill="none"/>
+                                <ellipse class="ra-orbit-pulse" cx="208" cy="142" rx="88" ry="52" fill="none"/>
+                                <g id="raPhoneLinks" aria-hidden="true" style="display:none"></g>
+                                <g id="raPhoneMarkers" role="group" aria-label="附近已授权手机" style="display:none"></g>
+                                <g id="raKeyFobLinks" aria-hidden="true" style="display:none"></g>
+                                <g id="raKeyFobMarkers" role="group" aria-label="已感应到车钥匙" style="display:none"></g>
+                            </svg>
+                            <div class="ra-vehicle-preview" id="raVehiclePreview" aria-label="当前车型外观预览">
+                                <img id="raVehiclePoster" alt="当前选定车型" hidden>
+                                <canvas id="raVehicleCanvas" width="640" height="360" aria-label="当前选定 3D 车型" hidden></canvas>
+                                <span id="raVehiclePlaceholder" data-i18n="remote_access.vehicle_preview">当前车型外观预览</span>
+                            </div>
+                            <div class="ra-radar-caption"><span id="raProximityState" data-i18n="remote_access.status_disabled">已关闭</span><span id="raProximityDetail" data-i18n="remote_access.keyfob_master_off">总开关已关闭，暂停车钥匙监听与联动动作。</span></div>
+                        </div>
+                        <div class="ra-metric-row ra-advanced">
+                            <div><span class="ra-metric-label" data-i18n="remote_access.raw_signal">原始信号</span><span class="ra-metric-value" id="raRawValue">—</span><span class="ra-metric-unit" data-i18n="remote_access.rssi_units">RSSI 强度</span></div>
+                            <div><span class="ra-metric-label" data-i18n="remote_access.filtered_signal">滤波信号</span><span class="ra-metric-value" id="raFilteredValue">—</span><span class="ra-metric-unit" id="raFilterDetail" data-i18n="remote_access.trailing_median">滑动中位数</span></div>
+                            <div><span class="ra-metric-label" data-i18n="remote_access.freshness">数据时效</span><span class="ra-metric-value ra-metric-text" id="raAgeValue">—</span><span class="ra-metric-unit" id="raFreshDetail" data-i18n="remote_access.no_reading">暂无读数</span></div>
+                        </div>
+                        <div class="ra-signal-filters ra-advanced" aria-live="polite"><span id="raArrivalDiagnostics" data-i18n="remote_access.diag_unlock_waiting">解锁：等待最新靠近读数</span><span id="raDepartureDiagnostics" data-i18n="remote_access.diag_lock_waiting">落锁：等待有效信号</span></div>
+                    </section>
+                    <section class="ra-phone-card card" aria-labelledby="raPhoneTitle">
+                        <div class="ra-panel-heading"><div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_device">受信任设备</div><h2 id="raPhoneTitle" data-i18n="remote_access.choose_phone">选择手机</h2></div>
+                            <svg class="ra-panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+                        </div>
+                        <label class="ra-field"><span data-i18n="remote_access.live_phone">当前监听手机</span><select id="raDeviceSelect" disabled><option value="" data-i18n="remote_access.add_approved">添加授权手机</option></select></label>
+                        <div class="ra-device-detail"><span id="raConnectionDot" class="ra-status-dot"></span><span id="raConnectionState" data-i18n="remote_access.not_selected">未选择</span><code id="raDeviceAddress" class="ra-advanced">—</code></div>
+                        <div class="ra-phone-roster" id="raPhoneRoster"></div>
+                        <div class="ra-add-phone">
+                            <label class="ra-field"><span data-i18n="remote_access.add_paired_phone">添加已配对手机</span><select id="raAddPhoneSelect" disabled><option value="" data-i18n="remote_access.loading_paired">正在加载已配对设备…</option></select></label>
+                            <button type="button" class="btn btn-secondary" id="raAddPhoneBtn" disabled data-i18n="remote_access.btn_add">添加</button>
+                        </div>
+                        <p class="ra-roster-hint" data-i18n="remote_access.roster_hint">最多支持 8 部授权手机。每部手机拥有独立的信号阈值。</p>
+                        <div class="ra-radio-note" id="raRadioNote" data-i18n="remote_access.radio_note">请先在车机系统蓝牙设置中完成手机配对。靠近感知可在驻车时轮询已授权手机，并保持现有连接。</div>
+                        <div class="ra-summary-line ra-advanced"><span data-i18n="remote_access.arrival_detection">靠近防抖判定</span><strong id="raArmedState" data-i18n="remote_access.disarmed">未设防</strong></div>
+                        <div class="ra-summary-line"><span data-i18n="remote_access.last_lock_result">最近落锁结果</span><strong id="raLockState" data-i18n="common.unknown">未知</strong></div>
+                        <div class="ra-summary-line"><span data-i18n="remote_access.running_mode">运行模式</span><strong id="raModeLabel" data-i18n="remote_access.mode_learning">校准学习</strong></div>
+                        <button class="btn btn-secondary ra-refresh" type="button" id="raRefreshBtn" data-i18n="remote_access.refresh_btn">刷新状态与设备</button>
+                    </section>
+                </div>
+
+                <section class="card ra-chart-card ra-advanced" aria-labelledby="raChartTitle">
+                    <div class="ra-panel-heading"><div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_chart">信号时序</div><h2 id="raChartTitle" data-i18n="remote_access.chart_title">实时信号与判定门限</h2></div><div class="ra-chart-legend"><span><i class="ra-legend-raw"></i><span data-i18n="remote_access.chart_raw">原始</span></span><span><i class="ra-legend-filtered"></i><span data-i18n="remote_access.chart_filtered">滤波</span></span></div></div>
+                    <div class="ra-chart-wrap">
+                        <svg id="raSignalChart" viewBox="0 0 900 180" preserveAspectRatio="none" role="img" aria-labelledby="raChartTitle raChartDescription">
+                            <desc id="raChartDescription">实时原始与滤波后的蓝牙信号读数，直观呈现靠近解锁与远离落锁门限。</desc>
+                            <defs><linearGradient id="raChartGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+                            <g class="ra-chart-grid"><path d="M48 16h838M48 55h838M48 94h838M48 133h838M48 164h838"/></g>
+                            <path id="raChartFill" class="ra-chart-fill" d=""/>
+                            <path id="raChartRaw" class="ra-chart-raw" d=""/>
+                            <path id="raChartFiltered" class="ra-chart-filtered" d=""/>
+                            <path id="raChartNear" class="ra-chart-threshold ra-chart-near" d=""/>
+                            <path id="raChartAway" class="ra-chart-threshold ra-chart-away" d=""/>
+                            <g class="ra-chart-labels"><text id="raChartMax" x="0" y="20">5</text><text id="raChartMin" x="0" y="164">−45</text><text id="raNearLabel" x="888" y="30" text-anchor="end" data-i18n="remote_access.chart_near">靠近</text><text id="raAwayLabel" x="888" y="135" text-anchor="end" data-i18n="remote_access.chart_away">远离</text></g>
+                        </svg>
+                        <div id="raChartEmpty" class="ra-chart-empty" data-i18n="remote_access.chart_empty">开启靠近感知总开关以查看实时读数。</div>
+                    </div>
+                    <div class="ra-chart-footer"><span id="raChartStatus" data-i18n="remote_access.monitoring_off">监听已关闭</span><span data-i18n="remote_access.chart_footer">最近 90 秒 · RSSI 强度</span></div>
+                </section>
+
+                <form id="raSettingsForm" novalidate>
+                    <div class="ra-settings-grid ra-advanced">
+                        <section class="card ra-calibration-card" aria-labelledby="raCalibrationTitle">
+                            <div class="ra-panel-heading"><div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_calibration">信号标定</div><h2 id="raCalibrationTitle" data-i18n="remote_access.calibration_title">采集标定信号</h2></div><span class="ra-step-tag">01</span></div>
+                            <p class="ra-section-copy" data-i18n="remote_access.calibration_desc">在车门旁采集手机“靠近”信号，然后在远处采集“远离”信号。每部手机保持独立阈值。启用车控前建议将手机放入裤兜进行实测复核。</p>
+                            <div class="ra-capture-grid">
+                                <button class="ra-capture" type="button" id="raCaptureNear" disabled>
+                                    <span class="ra-capture-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M3 12h18M6 6l12 12M6 18 18 6"/><circle cx="12" cy="12" r="6"/></svg></span>
+                                    <strong data-i18n="remote_access.capture_near">采集靠近信号</strong><span id="raNearCaptureValue" data-i18n="remote_access.no_capture">暂无采集记录</span>
+                                </button>
+                                <button class="ra-capture" type="button" id="raCaptureAway" disabled>
+                                    <span class="ra-capture-icon ra-capture-icon-away"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></span>
+                                    <strong data-i18n="remote_access.capture_away">采集远离信号</strong><span id="raAwayCaptureValue" data-i18n="remote_access.no_capture">暂无采集记录</span>
+                                </button>
+                            </div>
+                            <p id="raCalibrationDetail" class="ra-hint" data-i18n="remote_access.calibration_detail">采集读数会自动填入该手机的草稿阈值。可按需微调，点击“保存规则”生效。</p>
+                        </section>
+                        <section class="card" aria-labelledby="raThresholdTitle">
+                            <div class="ra-panel-heading"><div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_boundaries">信号门限</div><h2 id="raThresholdTitle" data-i18n="remote_access.boundaries_title">划分靠近与远离边界</h2></div><span class="ra-step-tag">02</span></div>
+                            <div class="ra-threshold-line"><label for="raNearThreshold"><span data-i18n="remote_access.near_threshold">靠近门限</span> <small data-i18n="remote_access.near_threshold_sub">信号 ≥ 此值判定为靠近</small></label><div class="ra-number-wrap"><input type="number" id="raNearThreshold" min="-127" max="20" step="1" value="-12" required><span>RSSI</span></div></div>
+                            <div class="ra-threshold-line"><label for="raAwayThreshold"><span data-i18n="remote_access.away_threshold">远离门限</span> <small data-i18n="remote_access.away_threshold_sub">信号 ≤ 此值判定为远离</small></label><div class="ra-number-wrap"><input type="number" id="raAwayThreshold" min="-127" max="20" step="1" value="-24" required><span>RSSI</span></div></div>
+                            <div class="ra-boundary-visual" aria-hidden="true"><span data-i18n="remote_access.chart_away">远离</span><i></i><span data-i18n="remote_access.hold_state">保持当前状态 (防抖区间)</span><i></i><span data-i18n="remote_access.chart_near">靠近</span></div>
+                            <p class="ra-hint" data-i18n="remote_access.boundaries_hint">中间滞后区间可吸收信号微弱漂移。手机状态未知或意外断开绝不会被误判为离车。</p>
+                            <div class="ra-fields-two">
+                                <label class="ra-field"><span><span data-i18n="remote_access.unlock_filter_window">靠近滤波平滑窗口</span> <small data-i18n="remote_access.unit_seconds">秒</small></span><input type="number" id="raNearWindowSeconds" min="4" max="60" step="1" value="4" required></label>
+                                <label class="ra-field"><span><span data-i18n="remote_access.unlock_confirmation">解锁防抖确认</span> <small data-i18n="remote_access.unit_seconds">秒</small></span><input type="number" id="raNearDwellSeconds" min="2" max="30" step="1" value="2" required></label>
+                            </div>
+                            <div class="ra-fast-unlock">
+                                <button type="button" class="btn btn-secondary" id="raFastUnlockDefaults" data-i18n="remote_access.fast_unlock_defaults" disabled>使用快速解锁默认参数</button>
+                                <p class="ra-hint" data-i18n="remote_access.unlock_confirmation_hint">解锁需要在确认时间内连续获得 3 次稳定的“靠近”信号判定。信号偏弱将重置确认计时。该快速设置仅调整两项解锁时间；需保存规则以应用。</p>
+                            </div>
+                            <div class="ra-fields-two">
+                                <label class="ra-field"><span><span data-i18n="remote_access.departure_filter_window">离车滤波平滑窗口</span> <small data-i18n="remote_access.unit_seconds">秒</small></span><input type="number" id="raMedianSeconds" min="4" max="60" step="1" value="15" required></label>
+                                <label class="ra-field"><span><span data-i18n="remote_access.lock_confirmation">落锁防抖确认</span> <small data-i18n="remote_access.unit_seconds">秒</small></span><input type="number" id="raDwellSeconds" min="2" max="30" step="1" value="4" required></label>
+                            </div>
+                            <label class="ra-field ra-cooldown"><span><span data-i18n="remote_access.action_cooldown">车控动作冷却时间</span> <small data-i18n="remote_access.unit_seconds">秒</small></span><input type="number" id="raCooldownSeconds" min="10" max="300" step="1" value="30" required></label>
+                        </section>
+                    </div>
+                    <section class="card ra-rules-card" aria-labelledby="raRulesTitle">
+                        <div class="ra-panel-heading"><div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_actions">联动动作</div><h2 id="raRulesTitle" data-i18n="remote_access.actions_title">选择触发动作</h2></div><span class="ra-step-tag">03</span></div>
+                        <label class="ra-rule ra-learning-rule">
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 19V5m0 14h16M7 15l4-4 4 2 5-8"/></svg></span>
+                            <span class="ra-rule-copy"><strong data-i18n="remote_access.learning_title">仅监控预览</strong><span data-i18n="remote_access.learning_desc">仅显示靠近与远离状态变化，不实际发送车控指令。关闭预览后才会真正执行解锁和落锁规则。</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raLearningMode" checked><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
+                        <div class="ra-actions-grid">
+                            <label class="ra-rule">
+                                <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 9-3"/></svg></span>
+                                <span class="ra-rule-copy"><strong data-i18n="remote_access.automatic_unlock">靠近自动解锁</strong><span id="raUnlockRuleDetail" data-i18n="remote_access.unlock_return_detail">当任意一部已启用的授权手机从“远离”重新回到“靠近”范围时自动解锁。</span></span>
+                                <span class="ra-switch"><input type="checkbox" id="raUnlockOnArrival"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                            </label>
+                            <label class="ra-rule">
+                                <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                                <span class="ra-rule-copy"><strong data-i18n="remote_access.automatic_lock">离车自动落锁</strong><span id="raLockRuleDetail" data-i18n="remote_access.lock_phone_detail">所有启用的手机必须全部处于远离状态。靠近、未知或断开连接将阻止落锁。注意：蓝牙无法检测车内是否遗留乘客或钥匙。</span></span>
+                                <span class="ra-switch"><input type="checkbox" id="raLockOnDeparture"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                            </label>
+                        </div>
+                        <label class="ra-rule ra-sealion7-walk-away-rule" id="raSealion7WalkAwayRule" hidden>
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 19h2m2-4h2m2-4h2m2-4h2M4 5l15 15"/></svg></span>
+                            <span class="ra-rule-copy"><strong id="raSealion7WalkAwayTitle" data-i18n="remote_access.sealion7_walk_away">断连落锁前需先检测到远离信号</strong><span id="raSealion7WalkAwayDetail" data-i18n="remote_access.bluetooth_walk_away_desc">请在高级模式下校准靠近与远离阈值。蓝牙断开后需连续多次检测到弱信号才会计入落锁判定；处于远离状态的时间与断连确认时间会合并计入落锁确认时长。</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raSealion7RequireAwayBeforeDisconnect" aria-labelledby="raSealion7WalkAwayTitle" aria-describedby="raSealion7WalkAwayDetail" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
+                        <div class="ra-unlock-trigger">
+                            <label class="ra-field"><span data-i18n="remote_access.unlock_trigger">解锁触发条件</span>
+                                <select id="raUnlockTrigger" aria-describedby="raUnlockTriggerHint" disabled>
+                                    <option value="away_to_near" data-i18n="remote_access.unlock_trigger_away_to_near">离车后再靠近 (远离 → 靠近)</option>
+                                    <option value="near" data-i18n="remote_access.unlock_trigger_near">只要靠近即解锁 (靠近即开)</option>
+                                </select>
+                            </label>
+                            <p class="ra-hint" id="raUnlockTriggerHint" data-i18n="remote_access.unlock_trigger_away_to_near_hint">先确认人已走远，重新靠近时方触发解锁。首次连接或信号重连不会误解锁（推荐，防误开锁）。</p>
+                        </div>
+                        <label class="ra-rule ra-keyfob-rule">
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="m11.5 11.5 9 9M16 16l3-3M19 19l3-3"/></svg></span>
+                            <span class="ra-rule-copy"><strong data-i18n="remote_access.keyfob_approach">车钥匙靠近感知</strong><span data-i18n="remote_access.keyfob_approach_desc">在驻车熄火时检测实体车钥匙，用于靠近自动解锁及离车自动落锁。</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raKeyFobEnabled" aria-label="开启车钥匙靠近感应" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
+                        <label class="ra-rule ra-keyfob-lock-rule" id="raKeyFobLockRule">
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="6" y="11" width="12" height="10" rx="2"/><path d="M9 11V7a3 3 0 0 1 6 0v4"/></svg></span>
+                            <span class="ra-rule-copy"><strong data-i18n="remote_access.keyfob_lock">基于钥匙远离自动落锁</strong><span id="raKeyFobLockDetail" data-i18n="remote_access.keyfob_lock_requires_detection">请先在上方启用“车钥匙靠近感知”以使用离车落锁功能。且必须同时开启“离车自动落锁”。</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raKeyFobLockEnabled" aria-label="开启车钥匙离车落锁" aria-describedby="raKeyFobLockDetail" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
+                        <div class="ra-keyfob-status" id="raKeyFobPanel" data-state="disabled" hidden>
+                            <div class="ra-keyfob-status-heading"><span data-i18n="remote_access.keyfob_signal">车钥匙信号</span><strong id="raKeyFobState" role="status" data-i18n="remote_access.keyfob_monitoring_off">监听已关闭</strong></div>
+                            <p id="raKeyFobDetail" data-i18n="remote_access.fob_save_start">保存规则后开启车钥匙感应。</p>
+                            <div class="ra-keyfob-departure" id="raKeyFobDepartureRow" hidden><span data-i18n="remote_access.keyfob_departure">钥匙远离</span><strong id="raKeyFobDeparture" data-i18n="remote_access.waiting_departure">等待离开</strong></div>
+                            <div class="ra-keyfob-diagnostics ra-advanced">
+                                <div><span data-i18n="remote_access.keyfob_mask">最新 CAN 报文掩码</span><code id="raKeyFobMask">—</code></div>
+                                <div><span data-i18n="remote_access.keyfob_event_age">最近有效信号</span><strong id="raKeyFobAge">—</strong></div>
+                                <div><span data-i18n="remote_access.keyfob_source">信号源</span><strong id="raKeyFobSource">—</strong></div>
+                            </div>
+                        </div>
+                        <label class="ra-rule ra-radio-rule">
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></span>
+                            <span class="ra-rule-copy"><strong data-i18n="remote_access.bluetooth_shared">驻车时保持蓝牙开启</strong><span data-i18n="remote_access.bluetooth_shared_desc">与哨兵模式、自动化场景及按键映射共享。即便关闭靠近感知，该设置也会立即生效。关闭此项将在车辆熄火断电时关闭蓝牙芯片。</span><span data-i18n="remote_access.parked_bluetooth_audio_warning">When enabled, Bluetooth calls and media may stay connected, and wireless phone projection may remain active while parked. Phone proximity requires a live Bluetooth connection; audio and projection are not suspended separately.</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raKeepBluetoothOn"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
+                        <label class="ra-rule ra-parked-audio-rule" id="raParkedPhoneAudioOffRule">
+                            <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/><path d="m2 2 20 20"/></svg></span>
+                            <span class="ra-rule-copy"><strong data-i18n="remote_access.parked_phone_audio_off">Keep calls and music on the phone while parked</strong><span id="raParkedPhoneAudioOffDetail" data-i18n="remote_access.parked_phone_audio_off_desc">Experimental. While the car is off, the Bluetooth link kept for proximity refuses call audio and disconnects media audio, so calls and music stay on your phone. Both come back when the car powers on. Some phones may still ring in the car.</span></span>
+                            <span class="ra-switch"><input type="checkbox" id="raParkedPhoneAudioOff" aria-label="Keep calls and music on the phone while parked" data-i18n-attr="aria-label:remote_access.parked_phone_audio_off" aria-describedby="raParkedPhoneAudioOffDetail" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                        </label>
+                        <div class="ra-safe-zones" aria-labelledby="raSafeZoneTitle">
+                            <div class="ra-safe-zone-heading">
+                                <div><strong id="raSafeZoneTitle" data-i18n="remote_access.safe_zones_title">安全区域限制</strong><p data-i18n="remote_access.safe_zones_copy">在选定的安全地点内暂停所选自动控制动作。位置不确定时将暂停受限动作，并保持驻车蓝牙可用。</p></div>
+                                <a href="surveillance.html" data-i18n="remote_access.safe_zones_manage">管理安全地点 ↗</a>
+                            </div>
+                            <div class="ra-actions-grid ra-safe-zone-actions">
+                                <label class="ra-rule">
+                                    <span class="ra-rule-copy"><strong data-i18n="remote_access.safe_zones_unlock">仅在安全区域外自动解锁</strong><span data-i18n="remote_access.safe_zones_unlock_desc">适用于所有已启用的手机与车钥匙靠近解锁规则。</span></span>
+                                    <span class="ra-switch"><input type="checkbox" id="raRestrictUnlockSafeZones" aria-label="仅在选定安全区域外允许自动解锁" data-i18n-attr="aria-label:remote_access.safe_zones_unlock_aria" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                                </label>
+                                <label class="ra-rule">
+                                    <span class="ra-rule-copy"><strong data-i18n="remote_access.safe_zones_bluetooth">在安全区域内关闭驻车蓝牙</strong><span data-i18n="remote_access.safe_zones_bluetooth_desc">默认关闭。在确认离车落锁后，或在“仅安全区外自动落锁”启用且确认离车后，若车辆仍停放在选定安全区域内，将仅关闭由 OverDrive 开启的驻车蓝牙。</span></span>
+                                    <span class="ra-switch"><input type="checkbox" id="raParkedBluetoothSafeZones" aria-label="在选定安全区域内关闭驻车蓝牙" data-i18n-attr="aria-label:remote_access.safe_zones_bluetooth_aria" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                                </label>
+                                <label class="ra-rule">
+                                    <span class="ra-rule-copy"><strong data-i18n="remote_access.safe_zones_lock">仅在安全区域外自动落锁</strong><span data-i18n="remote_access.safe_zones_lock_desc">适用于所有已启用的手机与车钥匙离车落锁规则。</span></span>
+                                    <span class="ra-switch"><input type="checkbox" id="raRestrictLockSafeZones" aria-label="仅在选定安全区域外允许自动落锁" data-i18n-attr="aria-label:remote_access.safe_zones_lock_aria" disabled><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                                </label>
+                            </div>
+                            <div class="ra-safe-zone-picker" id="raSafeZonePicker" hidden>
+                                <span class="ra-safe-zone-label" data-i18n="remote_access.safe_zones_selected">已选安全地点</span>
+                                <div class="ra-safe-zone-choices" id="raSafeZoneChoices"></div>
+                            </div>
+                            <div class="ra-rule-status ra-safe-zone-status" id="raSafeZoneStatus" data-state="disabled">
+                                <strong id="raSafeZoneStatusTitle" data-i18n="remote_access.safe_zones_off">未开启安全区域限制</strong>
+                                <span id="raSafeZoneStatusDetail" data-i18n="remote_access.safe_zones_off_detail">请在上方启用限制选项并至少选择一个安全地点。</span>
+                            </div>
+                        </div>
+                        <div class="ra-notification-heading"><strong data-i18n="remote_access.priority_alerts_title">动作优先通知</strong><span data-i18n="remote_access.priority_alerts_desc">靠近解锁或离车落锁指令执行完毕后发送通知。校准预览观察不会发送通知。</span></div>
+                        <div class="ra-actions-grid ra-notification-grid">
+                            <label class="ra-rule">
+                                <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+                                <span class="ra-rule-copy"><strong data-i18n="remote_access.notify_push_title">Web 优先推送</strong><span data-i18n="remote_access.notify_push_desc">通过已配置的推送通道发送。</span></span>
+                                <span class="ra-switch"><input type="checkbox" id="raNotifyPush"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                            </label>
+                            <label class="ra-rule">
+                                <span class="ra-rule-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="m22 2-11 11"/></svg></span>
+                                <span class="ra-rule-copy"><strong data-i18n="remote_access.notify_tg_title">Telegram / 机器人优先告警</strong><span data-i18n="remote_access.notify_tg_desc">通过已配置的 Telegram 接收人发送。</span></span>
+                                <span class="ra-switch"><input type="checkbox" id="raNotifyTelegram"><span class="ra-switch-track"><span class="ra-switch-thumb"></span></span></span>
+                            </label>
+                        </div>
+                        <div class="ra-notification-links"><a href="notifications.html" data-i18n="remote_access.link_notifications">通知设置 ↗</a><a href="telegram.html" data-i18n="remote_access.link_telegram">Telegram 设置 ↗</a><span data-i18n="remote_access.master_off_stops_alerts">总开关关闭时暂停靠近告警。</span></div>
+                        <div class="ra-rule-status" id="raRuleStatus" data-i18n="remote_access.preview_note">监控预览模式已开启，车控指令已暂停执行。</div>
+                        <div class="ra-save-row"><span id="raSaveState" data-i18n="remote_access.saved_on_vehicle">设置已保存在车机端。</span><button class="btn btn-primary" type="submit" id="raSaveBtn" disabled data-i18n="remote_access.btn_save_rules">保存规则</button></div>
+                    </section>
+                </form>
+
+                <section class="card ra-history-card" aria-labelledby="raHistoryTitle">
+                    <div class="ra-panel-heading"><div><div class="ra-eyebrow" data-i18n="remote_access.eyebrow_activity">活动记录</div><h2 id="raHistoryTitle" data-i18n="remote_access.activity_title">状态迁移与车控详情</h2></div><span id="raEventCount" class="ra-badge" data-i18n="remote_access.zero_events">0 条记录</span></div>
+                    <div id="raEventList" class="ra-event-list"><div class="ra-history-empty" data-i18n="remote_access.history_empty">感应状态变化与车控动作记录将在此处显示。</div></div>
+                    <p class="ra-history-note" data-i18n="remote_access.activity_footer">显示最近 40 条记录（最新居首，无固定时限）。后台守护进程重启时活动记录清空。发送的指令与确认的车锁变化分别展示。</p>
+                </section>
+            </div>
+        </main>
+    </div>
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+    <div id="toastContainer" class="toast-container"></div>
+    <script src="../shared/auth.js"></script>
+    <script src="../shared/core.js?v=23"></script>
+    <script src="../shared/remote-access.js?v=17"></script>
+    <script>
+        function toggleSidebar() {
+            var sidebar = document.getElementById('sidebar');
+            if (sidebar) sidebar.classList.toggle('open');
+            document.getElementById('sidebarOverlay').classList.toggle('show');
+        }
+        BYD.i18n.init().then(function () {
+            BYD.core.init();
+            RemoteAccess.init();
+        });
+    </script>
+</body>
+</html>

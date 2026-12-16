@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title data-i18n="app.wireguard_title">WireGuard - OverDrive</title>
+    <link rel="icon" type="image/webp" href="../shared/app-icon-dark.webp">
+    <script src="../shared/theme.js?v=9"></script>
+    <script src="../shared/app-shell.js?v=14"></script>
+    <link rel="stylesheet" href="../shared/styles.css?v=35">
+    <style>
+        .conn-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+        .conn-dot.connected { background: var(--status-success); box-shadow: 0 0 6px var(--status-success-container); }
+        .conn-dot.disconnected { background: var(--status-danger); }
+        .conn-dot.reconnecting { background: var(--status-warning); animation: pulse 1.5s infinite; }
+        .conn-dot.stopped { background: var(--outline); }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .wg-status { display: flex; align-items: flex-start; gap: 12px; }
+        .wg-status .conn-dot { margin-top: 5px; }
+        .wg-status-text { flex: 1; min-width: 0; }
+        .wg-state { font-weight: 600; font-size: 15px; color: var(--text-primary); word-break: break-word; }
+        .wg-detail { font-size: 12px; color: var(--text-muted); font-family: var(--family-mono); white-space: pre-line; word-break: break-all; margin-top: 4px; }
+        .hint { font-size: 12px; color: var(--text-muted); margin-top: 6px; line-height: 1.5; }
+        .wg-warn { display: none; font-size: 12px; color: var(--warning); margin-top: 6px; line-height: 1.5; }
+        .wg-expose-url { margin-top: 6px; font-size: 12px; color: var(--text-secondary); font-family: var(--family-mono); white-space: pre-line; word-break: break-all; }
+        .form-group { display: flex; flex-direction: column; gap: 4px; }
+        .form-group label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+        .form-group textarea {
+            padding: 10px 12px; background: var(--bg-elevated); border: 1px solid var(--border-color);
+            border-radius: 8px; color: var(--text-primary); font-size: 13px; font-family: var(--family-mono);
+            min-height: 220px; resize: vertical; width: 100%; box-sizing: border-box;
+        }
+        .form-group textarea:focus { outline: 2px solid var(--primary); outline-offset: 2px; border-color: var(--brand-primary); }
+        .form-group textarea::placeholder { color: var(--text-muted); }
+        .wg-error { display: none; margin-top: 8px; padding: 10px 12px; border-radius: 8px; font-size: 13px;
+            color: var(--danger); background: rgba(239,68,68,0.08); border: 1px solid var(--danger); word-break: break-word; }
+        .form-actions { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; flex-wrap: wrap; }
+        .file-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+        .file-row input[type=file] { font-size: 13px; color: var(--text-secondary); max-width: 100%; }
+        @media (max-width: 540px) {
+            .form-actions { flex-direction: column-reverse; gap: 10px; align-items: stretch; }
+            .form-actions .btn { width: 100%; height: 48px; padding: 0 16px; justify-content: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- App shell sidebar (rendered by ../shared/app-shell.js) -->
+        <div id="app-shell-mount"></div>
+        <main class="main-content">
+            <div class="mobile-header">
+                <button class="menu-toggle" onclick="toggleSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+                </button>
+                <span style="font-weight:600;">WireGuard</span>
+                <div style="width:40px;"></div>
+            </div>
+
+            <header class="page-header">
+                <h1 class="page-title" data-i18n="wireguard.page_title">WireGuard 隧道</h1>
+            </header>
+
+            <div class="page-body">
+                <!-- Status -->
+                <div class="card" style="margin-bottom:12px;">
+                    <div class="card-body">
+                        <div class="wg-status">
+                            <span id="wgDot" class="conn-dot stopped"></span>
+                            <div class="wg-status-text">
+                                <div id="wgState" class="wg-state" data-i18n="wireguard.status_loading">正在检查状态...</div>
+                                <div id="wgDetail" class="wg-detail"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tunnel port exposure -->
+                <div class="card" style="margin-bottom:12px;">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v6H4z"/><path d="M4 14h16v6H4z"/><path d="M8 7h.01M8 17h.01"/></svg>
+                            <span data-i18n="wireguard.expose_card_title">隧道端口暴露</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="wireguard.expose_dashboard_title">通过隧道暴露 Web 控制台 (8080)</div>
+                                <div class="setting-desc" data-i18n="wireguard.expose_dashboard_desc">配合 VPS 转发后，可从远端经隧道地址访问车机 Web 控制台；访问仍需登录设备令牌。</div>
+                                <div id="wgExposeUrl" class="wg-expose-url" style="display:none;"></div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch"><input type="checkbox" id="wgExposeDashboard" onchange="WG.toggleDashboard(this.checked)"><span class="toggle-slider"></span></label>
+                            </div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" data-i18n="wireguard.expose_adb_title">通过隧道暴露远程 ADB (5555) [高危 L1]</div>
+                                <div class="setting-desc" data-i18n="wireguard.expose_adb_desc">仅限车机本地开启；通过 VPS / 远程访问时仅允许紧急关闭，尝试开启会被服务端 L1 策略拒绝。</div>
+                                <div id="wgExposeAdbHint" class="wg-warn" data-i18n="wireguard.expose_adb_remote_locked">L1 策略：远程端不能开启 ADB 5555，请在车机本地开启</div>
+                                <div id="wgExposeAdbUrl" class="wg-expose-url" style="display:none;"></div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch"><input type="checkbox" id="wgExposeAdb" onchange="WG.toggleAdb(this.checked)"><span class="toggle-slider"></span></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Config -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                            <span data-i18n="wireguard.card_title">隧道网络配置</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="hint" style="margin-top:0;margin-bottom:12px;" data-i18n="wireguard.intro">通过 WireGuard 隧道将车机直连至家庭或自建局域网（如 EasyTier、OPNsense、wg-easy 等）。AllowedIPs 范围内的服务（例如 Home Assistant MQTT Broker）将通过隧道传输，其余公网请求保持原生路由。请上传或粘贴路由器/节点导出的客户端配置文件（.conf）。</div>
+
+                        <div class="file-row">
+                            <label class="btn btn-secondary" for="wgFile" data-i18n="wireguard.choose_file">选择 .conf 配置文件</label>
+                            <input type="file" id="wgFile" accept=".conf,text/plain" style="display:none;" onchange="WG.onFile(this)">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="wgConfig" data-i18n="wireguard.field_config">WireGuard 配置内容</label>
+                            <textarea id="wgConfig" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
+                                      placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.10.10.2/32&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = vpn.example.org:51820&#10;AllowedIPs = 192.168.1.0/24"></textarea>
+                        </div>
+                        <div id="wgError" class="wg-error"></div>
+                        <div class="hint" data-i18n="wireguard.key_note">私钥仅加密存储于车机本地，且不会二次显示。保存新配置将覆盖已有配置。</div>
+                        <div class="hint" data-i18n="wireguard.apply_note">若隧道已在运行，保存新配置后将在数秒内平滑生效。否则请在车机「守护进程」列表中开启 WireGuard 隧道。</div>
+
+                        <div class="form-actions">
+                            <button id="wgDeleteBtn" class="btn btn-secondary" style="display:none;" onclick="WG.remove()" data-i18n="wireguard.delete">删除配置</button>
+                            <button class="btn btn-primary" onclick="WG.save()" data-i18n="wireguard.save">保存配置</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script src="../shared/auth.js"></script>
+    <script src="../shared/core.js?v=20"></script>
+    <script src="../shared/update-flow.js"></script>
+    <script src="../shared/wireguard.js?v=2"></script>
+    <script>
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebarOverlay').classList.toggle('show');
+        }
+        BYD.i18n.init().then(function () {
+            BYD.core.init();
+            WG.init();
+        });
+    </script>
+</body>
+</html>

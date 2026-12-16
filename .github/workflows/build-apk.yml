@@ -1,0 +1,366 @@
+name: Build BYD Overdrive APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish GitHub Release (requires main branch)'
+        required: false
+        default: 'false'
+        type: boolean
+      build_type:
+        description: 'APK build type'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*-cn-sec' ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # workflow_dispatch lets the user choose release/debug; push builds release.
+      BUILD_TYPE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_type || 'release' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Install Android NDK and CMake
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)
+          echo "Found sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "ndk;26.1.10909125" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Prepare signing keystore
+        # Prefer the permanent PKCS12 keystore stored in RELEASE_KEYSTORE_BASE64
+        # (plus RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD):
+        # decoding it here guarantees every CI run signs with the EXACT same
+        # certificate, so `pm install -r` upgrades work without uninstalling.
+        # When those secrets are absent (e.g. a fresh personal fork), generate an
+        # EPHEMERAL PKCS12 keystore for this run so assembleRelease and
+        # assembleDebug both sign and produce installable APKs instead of failing.
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            KS_PASS="${RELEASE_KEYSTORE_PASSWORD:-overdrive2026}"
+            K_ALIAS="${RELEASE_KEY_ALIAS:-overdrive-release}"
+            K_PASS="${RELEASE_KEY_PASSWORD:-overdrive2026}"
+            echo "Decoded permanent keystore: $(stat -c%s app/release.keystore) bytes"
+          else
+            echo "::warning::RELEASE_KEYSTORE_BASE64 is not configured — generating an EPHEMERAL keystore for this run. Add RELEASE_KEYSTORE_BASE64 / RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD in repository Secrets to keep one stable certificate so future APKs install over the top with pm install -r."
+            KS_PASS="overdrive2026"
+            K_ALIAS="overdrive-release"
+            K_PASS="overdrive2026"
+            rm -f app/release.keystore
+            keytool -genkeypair -v \
+              -keystore app/release.keystore \
+              -storetype PKCS12 \
+              -alias "$K_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$KS_PASS" \
+              -keypass "$K_PASS" \
+              -dname "CN=OverDrive CI, OU=OverDrive, O=OverDrive, L=Local, ST=Local, C=CN"
+            echo "Generated ephemeral keystore: $(stat -c%s app/release.keystore) bytes"
+          fi
+          cp app/release.keystore ~/.android/debug.keystore
+          {
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/app/release.keystore"
+            echo "KEYSTORE_PASSWORD=$KS_PASS"
+            echo "KEY_ALIAS=$K_ALIAS"
+            echo "KEY_PASSWORD=$K_PASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.1.10909125
+        # Signing env (KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS /
+        # KEY_PASSWORD) was exported into GITHUB_ENV by the keystore step.
+        run: |
+          VERSION=$(grep 'versionName = ' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep 'versionCode = ' app/build.gradle.kts | head -1 | sed -E 's/.*[?]: ([0-9]+).*/\1/')
+          echo "Building OverDrive version: $VERSION (versionCode: $VERSION_CODE, build_type: $BUILD_TYPE)"
+          if [ "$BUILD_TYPE" = "debug" ]; then
+            ./gradlew assembleDebug -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
+          else
+            ./gradlew assembleRelease -PoverdriveVersionName="$VERSION" -PoverdriveVersionCode="$VERSION_CODE" -PoverdriveUpdateChannel=alpha --stacktrace --no-daemon
+          fi
+
+      - name: Run Targeted Unit Tests
+        run: >-
+          ./gradlew testDebugUnitTest
+          --tests "com.overdrive.app.byd.StatisticManagerMileageTest"
+          --tests "com.overdrive.app.byd.BydDataCollectorDiLink5TelemetryTest"
+          --tests "com.overdrive.app.surveillance.ThumbnailFinalizationPolicyTest"
+          --tests "com.overdrive.app.server.VehicleControlApiHandlerContractTest"
+          --tests "com.overdrive.app.camera.LiveViewOrphanCleanupContractTest.diagnosticsPreviewColdStartHasAnIdleLeaseAndOwnerSafeStop"
+          --tests "com.overdrive.app.surveillance.RoiSnapshotFallbackContractTest"
+          --tests "com.overdrive.app.server.UpdatePreviewI18nContractTest"
+          --tests "com.overdrive.app.audio.AppAudioAsyncEncoderContractTest"
+          --tests "com.overdrive.app.auth.AuthManagerJwtTypTest"
+          --tests "com.overdrive.app.automation.AutomationExecutionHistoryTest"
+          --tests "com.overdrive.app.automation.AutomationStoreFilesTest"
+          --tests "com.overdrive.app.automation.condition.ConditionalPollerTest"
+          --tests "com.overdrive.app.battery.ChargingSessionQualityTest"
+          --tests "com.overdrive.app.daemon.WifiKeepAliveGateTest"
+          --tests "com.overdrive.app.logging.LogFloodGateTest"
+          --tests "com.overdrive.app.logging.LogLineSizeTest"
+          --tests "com.overdrive.app.monitor.NetworkMonitorCacheClockTest"
+          --tests "com.overdrive.app.monitor.NetworkRefreshGateTest"
+          --tests "com.overdrive.app.monitor.PerformanceHeartbeatClockContractTest"
+          --tests "com.overdrive.app.monitor.PerformanceMonitorThermalDiscoveryTest"
+          --tests "com.overdrive.app.monitor.SocHistoryDatabaseResetTest"
+          --tests "com.overdrive.app.monitor.TopSnapshotCollectorTest"
+          --tests "com.overdrive.app.network.CellularRelayHardeningTest"
+          --tests "com.overdrive.app.network.CellularRelaySecurityTest"
+          --tests "com.overdrive.app.power.IgnitionBroadcastOverrideTest"
+          --tests "com.overdrive.app.recording.ReverseGearRecordingStartTest"
+          --tests "com.overdrive.app.remoteaccess.BluetoothPhoneReconnectControllerTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedBluetoothKeepAlivePolicyTest"
+          --tests "com.overdrive.app.remoteaccess.ProximityCollectorKeepAlivePolicyTest"
+          --tests "com.overdrive.app.remoteaccess.ProximitySafeZonePolicyTest"
+          --tests "com.overdrive.app.remoteaccess.RemoteAccessSettingsSnappyTimingTest"
+          --tests "com.overdrive.app.server.CabinAudioAssetContractTest"
+          --tests "com.overdrive.app.server.HttpRequestHeadTest"
+          --tests "com.overdrive.app.server.KeymapWatchdogRestartTest"
+          --tests "com.overdrive.app.server.OverlayStatusViewContractTest"
+          --tests "com.overdrive.app.server.ParkedBluetoothSafeZoneContractTest"
+          --tests "com.overdrive.app.server.RecordingIdApiContractTest"
+          --tests "com.overdrive.app.server.RecordingsIndexNameContractTest"
+          --tests "com.overdrive.app.server.RecordingsIndexVolumeMutationTest"
+          --tests "com.overdrive.app.server.RemoteDevViewAssetTest"
+          --tests "com.overdrive.app.services.ProximityCollectorServiceContractTest"
+          --tests "com.overdrive.app.storage.SdRemountBackoffTest"
+          --tests "com.overdrive.app.surveillance.AacCircularBufferTest"
+          --tests "com.overdrive.app.trips.TelemetrySampleGpsFixTest"
+          --tests "com.overdrive.app.trips.TelemetrySampleOptionalMeasurementsTest"
+          --tests "com.overdrive.app.trips.TripGpsPipelineContractTest"
+          --tests "com.overdrive.app.trips.GzipJsonLinesTest"
+          --tests "com.overdrive.app.trips.TelemetrySampleSocTest"
+          --tests "com.overdrive.app.monitor.CpuFrequencySamplerTest"
+          --tests "com.overdrive.app.ui.VehicleControlAssetTest.inCarRendererResizesAndUsesBoundedGpuWork"
+          --tests "com.overdrive.app.ui.VehicleControlAssetTest.acChargingCurrentLimitStaysVisibleAndUsesFiveStateReadback"
+          --tests "com.overdrive.app.ui.VehicleControlAssetTest.viewModeSwitchRebuildsTheStageWithoutReloadingThePage"
+          --tests "com.overdrive.app.ui.WebSettingsToggleReliabilityContractTest"
+          --tests "com.overdrive.app.server.StreamFrameDropPolicyTest"
+          --tests "com.overdrive.app.server.HttpServerStreamSenderContractTest"
+          --tests "com.overdrive.app.streaming.DirectStreamBacklogPolicyTest"
+          --tests "com.overdrive.app.surveillance.SyncFrameRateLimiterTest"
+          --tests "com.overdrive.app.camera.SotaPlayerRecoveryAssetTest"
+          --tests "com.overdrive.app.camera.LiveViewConnectionStateAssetTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedPhoneAudioGuardTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedPhoneAudioPolicyTest"
+          --tests "com.overdrive.app.remoteaccess.ParkedPhoneAudioSettingsTest"
+          --tests "com.overdrive.app.byd.AcVentControlTest"
+          --tests "com.overdrive.app.util.DidLogRedactionContractTest"
+          --tests "com.overdrive.app.remoteaccess.BluetoothStateMonitorProximityTimingTest"
+          --tests "com.overdrive.app.wecom.WeComSentryPushPolicyTest"
+          --tests "com.overdrive.app.server.OemDashcamAxisIsolationTest"
+          --tests "com.overdrive.app.ui.viewmodel.RecordingStorageSummaryParserTest"
+          --tests "com.overdrive.app.services.ClimateModalAndFanStepTest"
+          --tests "com.overdrive.app.services.KeyMapDispatcherNativeCameraGateTest"
+          --tests "com.overdrive.app.server.AutomationPickerGroupingAssetTest"
+          --tests "com.overdrive.app.byd.VehicleActuatorBridgeCommandResultTest"
+          --tests "com.overdrive.app.overlay.glass.CellPainterShaderTransformContractTest"
+          --tests "com.overdrive.app.overlay.GlassWidgetsPortContractTest"
+          --tests "com.overdrive.app.ai.YoloDetectorThreadCountTest"
+          --tests "com.overdrive.app.byd.TrafficMonitorPolicyTest"
+          --tests "com.overdrive.app.byd.cloud.BydCloudConfigLoadTest"
+          --tests "com.overdrive.app.camera.Byd100fParkedSentryGateTest"
+          --tests "com.overdrive.app.camera.DiLink100PlatformTest"
+          --tests "com.overdrive.app.daemon.GlobalProxyDaemonConfigTest"
+          --tests "com.overdrive.app.daemon.SentryDaemonLocationCheckTest"
+          --tests "com.overdrive.app.mqtt.MqttLoopbackBrokerTest"
+          --tests "com.overdrive.app.server.AacIngestHoldTest"
+          --tests "com.overdrive.app.server.LocalPortCallerCheckTest"
+          --tests "com.overdrive.app.server.NavigationWriteGuardTest"
+          --tests "com.overdrive.app.server.UnifiedConfigRedactionTest"
+          --tests "com.overdrive.app.server.UnifiedConfigWriteGuardTest"
+          --tests "com.overdrive.app.surveillance.HardwareEventRecorderGpuDrainPacingTest"
+          --tests "com.overdrive.app.remoteaccess.AcParkedProximityTest"
+          --tests "com.overdrive.app.remoteaccess.MultiPhoneProximityPolicyAbsentPhoneTest"
+          --tests "com.overdrive.app.remoteaccess.ProximityConnectionEvidenceTest"
+          --tests "com.overdrive.app.remoteaccess.RemoteAccessSettingsTest"
+          --tests "com.overdrive.app.automation.condition.BluetoothEventPollTest"
+          --tests "com.overdrive.app.automation.condition.PhoneLinkArbiterTest"
+          --tests "com.overdrive.app.automation.condition.RestartMemoryTest"
+          --tests "com.overdrive.app.automation.condition.WiperActivityHoldTest"
+          --tests "com.overdrive.app.monitor.PhoneLinkTest"
+          --tests "com.overdrive.app.proximity.ProximityRadarMonitorTest"
+          --tests "com.overdrive.app.launcher.DaemonLauncherLogArchiveGuardTest"
+          --tests "com.overdrive.app.logging.LogUploaderPreviousLogTest"
+          --tests "com.overdrive.app.byd.Pm25RefreshTest"
+          --tests "com.overdrive.app.battery.BatteryChemistryMetadataTest"
+          --tests "com.overdrive.app.abrp.SohModelCapacityTest"
+          --tests "com.overdrive.app.server.DualViewPairMatcherTest"
+          --tests "com.overdrive.app.server.RecordingsDualViewApiContractTest"
+          --tests "com.overdrive.app.ui.util.PlayerCameraSwitchTest"
+          --tests "com.overdrive.app.services.AutoStartEnablerReliabilityContractTest"
+          --tests "com.overdrive.app.ai.LetterboxGeometryTest"
+          --tests "com.overdrive.app.ai.YoloModelAssetContractTest"
+          --tests "com.overdrive.app.surveillance.ActorTrackerProximityScaleTest"
+          --tests "com.overdrive.app.surveillance.H264ByteRingBufferResetTest"
+          --tests "com.overdrive.app.camera.PanoramicCameraGpuLegacyFpsTest"
+          --tests "com.overdrive.app.surveillance.RecordingContinuationPolicyTest"
+          --tests "com.overdrive.app.surveillance.HardwareEventRecorderGpuFlushHistoryShutdownTest"
+          --tests "com.overdrive.app.surveillance.Di3ProjectionTransportContractTest"
+          --tests "com.overdrive.app.daemon.AccSentryDiLink5PanelContractTest"
+          --tests "com.overdrive.app.byd.TyreAlarmLatchTest"
+          --tests "com.overdrive.app.notifications.MotionEvidenceFloorTest"
+          --tests "com.overdrive.app.notifications.NotificationBusBootBufferTest"
+          --tests "com.overdrive.app.notifications.sinks.PushSinkImpactMuteTest"
+          --tests "com.overdrive.app.notifications.sinks.TelegramSinkDirectPathTest"
+          --tests "com.overdrive.app.surveillance.ActorTrackerCriticalDwellTest"
+          --tests "com.overdrive.app.surveillance.SeverityClassifierCriticalDwellTest"
+          --tests "com.overdrive.app.surveillance.TriggerCameraEvidenceTest"
+          --tests "com.overdrive.app.surveillance.impact.ImpactClipSeverityTest"
+          --tests "com.overdrive.app.surveillance.impact.ImpactClipWiringContractTest"
+          --tests "com.overdrive.app.logging.LogUploaderRedactionTest"
+          --tests "com.overdrive.app.charging.ChargeOdometerDistanceTest"
+          --tests "com.overdrive.app.monitor.SocHistoryDatabaseKmSinceLastChargeTest"
+          --tests "com.overdrive.app.ui.diagnostics.DiagnosticsAux12vHealthTest"
+          --tests "com.overdrive.app.battery.ChargingSessionQualityAssetTest"
+          --tests "com.overdrive.app.charging.ChargingFrontendContractTest"
+          --tests "com.overdrive.app.server.RecordingsApiHandlerVideoRangeTest"
+          --tests "com.overdrive.app.launcher.AdbDeadlineGuardTest"
+          --tests "com.overdrive.app.launcher.AdbShellExecutorTimeoutAssetTest"
+          --tests "com.overdrive.app.launcher.DaemonActiveSessionRecoveryContractTest"
+          --tests "com.overdrive.app.ui.daemon.DaemonStopGateTest"
+          --tests "com.overdrive.app.ui.daemon.DaemonHealthCheckIsolationTest"
+          --tests "com.overdrive.app.config.SecurityConfigTest"
+          --tests "com.overdrive.app.server.SecurityApiHandlerTest"
+          --tests "com.overdrive.app.analytics.AnalyticsPingerDefaultOffTest"
+          --tests "com.overdrive.app.proxy.ProxyUriParserTest"
+          --tests "com.overdrive.app.proxy.SingboxConfigBuilderTest"
+          --tests "com.overdrive.app.launcher.WireGuardExposeSplitTest"
+          --tests "com.overdrive.app.telegram.TelegramApiProxyBaseTest"
+          --tests "com.overdrive.app.launcher.WireGuardLauncherContractTest"
+          --stacktrace --no-daemon
+
+      - name: Run Web JS Asset & Harness Checks
+        run: |
+          node --check app/src/main/assets/web/shared/events.js
+          node --check app/src/main/assets/web/shared/remote-access.js
+          node --check app/src/main/assets/web/shared/vehicle-control.js
+          node --check app/src/main/assets/web/shared/send-logs.js
+          node --check app/src/main/assets/web/shared/surveillance.js
+          node --check app/src/main/assets/web/shared/charging.js
+          node --check app/src/main/assets/web/shared/performance.js
+          node --check app/src/main/assets/web/shared/wireguard.js
+          node --check app/src/main/assets/web/shared/security.js
+          node --check app/src/main/assets/web/shared/update-flow.js
+          node app/src/test/js/events_delete_front_harness.js
+          node app/src/test/js/events_video_error_harness.js
+          node app/src/test/js/charging_behavior_harness.js
+          node app/src/test/js/update_passive_check_clock_harness.js
+          python3 scripts/i18n_check.py
+
+      - name: Verify APK signature fingerprint
+        # Always print the actual signing certificate SHA-256. Only enforce a
+        # comparison when the optional EXPECTED_CERT_SHA256 secret is configured
+        # — a personal fork signs with its own (or an ephemeral) keystore, so a
+        # hardcoded upstream fingerprint would fail every build.
+        env:
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
+        run: |
+          APK=$(find app/build/outputs/apk -name "*.apk" | head -1)
+          echo "Verifying: $APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          CERTS_OUTPUT=$("$APKSIGNER" verify --print-certs "$APK")
+          echo "$CERTS_OUTPUT"
+
+          ACTUAL_SHA256=$(echo "$CERTS_OUTPUT" | grep -i "certificate SHA-256 digest" | head -1 | awk '{print $NF}')
+          echo "APK signing certificate SHA-256: $ACTUAL_SHA256"
+
+          if [ -n "$EXPECTED_CERT_SHA256" ]; then
+            if echo "$CERTS_OUTPUT" | grep -qi "$EXPECTED_CERT_SHA256"; then
+              echo "✅ Verified: APK signature matches EXPECTED_CERT_SHA256 ($EXPECTED_CERT_SHA256)!"
+            else
+              echo "❌ Fingerprint mismatch! Expected $EXPECTED_CERT_SHA256 not found in apksigner output."
+              exit 1
+            fi
+          else
+            echo "ℹ️ EXPECTED_CERT_SHA256 secret is not configured — printed the actual fingerprint without enforcing a comparison."
+          fi
+
+      - name: Prepare APK Asset
+        run: |
+          mkdir -p release-assets
+          APK_FILE=$(find app/build/outputs/apk -name "*.apk" | head -1)
+          VERSION=$(grep 'versionName = ' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "Found built APK ($VERSION): $APK_FILE"
+          cp "$APK_FILE" "release-assets/Overdrive-v${VERSION}-cn-sec.apk"
+          ls -lh release-assets/
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Overdrive-Signed-APK
+          path: release-assets/*.apk
+          retention-days: 14
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.publish_release == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+        with:
+          tag_name: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}-cn-sec', env.APP_VERSION) }}"
+          name: "OverDrive v${{ env.APP_VERSION }} - YOLO26n识别升级、驻车碰撞永不静音、全系蓝牙离车与脱敏诊断导出"
+          body: |
+            ## OverDrive v${{ env.APP_VERSION }} 定制版（YOLO26n 识别升级 · 碰撞与胎压防漏防误报 · 永久 MIT 开源免费）
+
+            > 声明：上游近期已推进付费及商业化扩展模块，**本专版明确不跟进任何付费与商业化功能，拒绝臃肿**，继续保持纯本地运行、基于 MIT 协议永久开源且完全免费。
+
+            ### 🚀 1. 本次重点更新（v${{ env.APP_VERSION }}）
+            - **AI 检测、录像稳态与车机硬件兼容**：
+              - 哨兵检测升级至 **YOLO26n**（`640×480` 推理 + 距离尺度校准），同时继续保留单推理线程保护车机算力与发热控制；
+              - 新增驻车空转降帧 hold 机制，降低长停期间功耗；
+              - 修复 H.264 环形缓冲区重置导致的预录丢段问题，并补充预录跨度与停机冲洗诊断；
+              - 串行化老款环视相机帧率读取减少并发异常；补全哨兵定位 DiLink 3 投影与 ACC 哨兵 DiLink 5 面板契约。
+            - **驻车碰撞告警、误报治理与胎压防抖**：
+              - **驻车碰撞告警永不静音**，支持仅碰撞响铃（`impactOnly`），同步打通企业微信「驻车碰撞」专类推送；
+              - 修复静态场景误分类升为高危告警的问题，改为依据触发摄像头作用域精准取证；新增「高危驻留时间（`Critical Dwell`）」可调滑块；
+              - 实现各轮**胎压告警状态持久化落盘**与 **5 kPa** 防抖迟滞及开机通知缓冲追踪，告别临界值反复弹窗；事件页新增「全部标为已看」。
+            - **隐私脱敏、用车数据与本土化交互优化**：
+              - 日志上传自动擦除 URL、IPv4/IPv6、主机名、zrok 隧道与 GPS 坐标；关于页/诊断页新增一键导出全量脱敏诊断 ZIP 包；
+              - **蓝牙离车关停检测**从海狮 07 扩展至全系支持已连接 RSSI 的车型；
+              - 充电记录卡片与详情新增「距上次充电行驶里程」；诊断页原生 12V 小电瓶电压卡片点击直达历史电压曲线；
+              - 15 款车型名称统一 `中文名 (英文名)` 并移除冗余前缀；关于页紧凑重构；自启引导改为精准定位后交由车主手动开关（防连环误点）。
+
+            ### 📦 2. 近期核心能力继承（v50.0.0）
+            - 保留 360° 与原车前视（`dvr_` / `dvr_p_`）双视角配对同刻切换、原生毛玻璃桌面微件（8 套模板）、方向盘空调盲操 HUD、外置 U 盘/TF 卡存储同步、企微/钉钉/飞书推送及本地控制端口鉴权安全加固特性。
+
+            ### 🔒 3. 签名与升级说明
+            - 沿用独立车机永久密钥签名（SHA-256 指纹锁死校验），`versionCode` 升级至 `50100`，支持应用内检查更新直接覆盖，或通过两步法 `adb push` + `pm install -r` 无损升级（覆盖升级后请重新打开 App 放行一次「禁用自动启动限制」）。
+          files: release-assets/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
