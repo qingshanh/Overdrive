@@ -320,27 +320,27 @@ public class SecurityApiHandlerTest {
     public void localProxyRequestsAreValidatedBeforeAnythingIsPersisted() throws Exception {
         String noText = callProxy("POST", "/api/proxy/nodes", "{}", false);
         assertEquals("400", status(noText));
-        assertTrue(body(noText).contains("Field \"text\" is required"));
+        assertTrue(new JSONObject(body(noText)).getString("error").contains("Field \"text\" is required"));
 
         String badJson = callProxy("POST", "/api/proxy/nodes", "{oops", false);
         assertEquals("400", status(badJson));
-        assertTrue(body(badJson).contains("Request body must be valid JSON"));
+        assertTrue(new JSONObject(body(badJson)).getString("error").contains("Request body must be valid JSON"));
 
         String noUrl = callProxy("POST", "/api/proxy/subscriptions", "{}", false);
         assertEquals("400", status(noUrl));
-        assertTrue(body(noUrl).contains("Field \"url\" is required"));
+        assertTrue(new JSONObject(body(noUrl)).getString("error").contains("Field \"url\" is required"));
 
         String badUrl = callProxy("POST", "/api/proxy/subscriptions", "{\"url\":\"ftp://x\"}", false);
         assertEquals("400", status(badUrl));
 
         String badMode = callProxy("POST", "/api/proxy/select", "{\"mode\":\"bogus\"}", false);
         assertEquals("400", status(badMode));
-        assertTrue(body(badMode).contains("Field \"mode\" must be one of"));
+        assertTrue(new JSONObject(body(badMode)).getString("error").contains("Field \"mode\" must be one of"));
 
         String badInterval = callProxy("POST", "/api/proxy/select",
                 "{\"mode\":\"auto\",\"urlTestInterval\":\"soon\"}", false);
         assertEquals("400", status(badInterval));
-        assertTrue(body(badInterval).contains("must look like"));
+        assertTrue(new JSONObject(body(badInterval)).getString("error").contains("must look like"));
 
         String badTestUrl = callProxy("POST", "/api/proxy/select",
                 "{\"mode\":\"auto\",\"urlTestUrl\":\"ftp://x\"}", false);
@@ -352,7 +352,7 @@ public class SecurityApiHandlerTest {
 
         String badRaw = callProxy("POST", "/api/proxy/raw", "{oops", false);
         assertEquals("400", status(badRaw));
-        assertTrue(body(badRaw).contains("Request body must be valid JSON"));
+        assertTrue(new JSONObject(body(badRaw)).getString("error").contains("Request body must be valid JSON"));
 
         assertEquals("405", status(callProxy("GET", "/api/proxy/nodes", "", false)));
     }
